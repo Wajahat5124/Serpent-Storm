@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>SERPENT STORM — Battle Royale</title>
+    <meta name="description" content="SERPENT STORM — Battle Royale. Last serpent standing wins. Shrink the storm, outgrow rivals, and claim Champion." />
+    <meta property="og:title" content="SERPENT STORM — Battle Royale" />
+    <meta property="og:description" content="Last serpent standing wins. Multiplayer neon Battle Royale arena with a shrinking storm circle." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#060812" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        function isExtensionSource(text) {
+          return (
+            typeof text === 'string' &&
+            (text.indexOf('chrome-extension://') !== -1 ||
+              text.indexOf('moz-extension://') !== -1 ||
+              text.indexOf('safari-extension://') !== -1)
+          );
+        }
+        window.addEventListener(
+          'error',
+          function (event) {
+            var stack = event && event.error && event.error.stack ? String(event.error.stack) : '';
+            if (isExtensionSource(event && event.filename) || isExtensionSource(stack)) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+        window.addEventListener(
+          'unhandledrejection',
+          function (event) {
+            var reason = event && event.reason;
+            var stack = reason && reason.stack ? String(reason.stack) : String(reason || '');
+            if (isExtensionSource(stack)) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+      })();
+    </script>
+  </head>
+  <body class="bg-[#060812] text-slate-100 antialiased overflow-hidden select-none">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

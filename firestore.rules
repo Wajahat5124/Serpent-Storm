@@ -1,0 +1,290 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 32 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    // --- Validation Blueprints (Pillar 2) ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'selectedSkin', 'bestLength', 'bestKills',
+        'totalKills', 'gamesPlayed', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'displayName', 'selectedSkin', 'bestLength', 'bestKills',
+        'totalKills', 'gamesPlayed', 'completedQuests', 'dailyQuestDate',
+        'dailyQuestSurviveShrinks', 'dailyQuestEvolvedWyvern', 'dailyQuestBestMatchKills',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.uid == request.auth.uid &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 20 &&
+      data.selectedSkin is int && data.selectedSkin >= 0 && data.selectedSkin <= 7 &&
+      data.bestLength is int && data.bestLength >= 0 && data.bestLength <= 1000000 &&
+      data.bestKills is int && data.bestKills >= 0 && data.bestKills <= 10000 &&
+      data.totalKills is int && data.totalKills >= 0 && data.totalKills <= 1000000 &&
+      data.gamesPlayed is int && data.gamesPlayed >= 0 && data.gamesPlayed <= 1000000 &&
+      (!('completedQuests' in data) || (data.completedQuests is int && data.completedQuests >= 0 && data.completedQuests <= 100000)) &&
+      (!('dailyQuestDate' in data) || (data.dailyQuestDate is string && data.dailyQuestDate.size() == 10 && data.dailyQuestDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) &&
+      (!('dailyQuestSurviveShrinks' in data) || (data.dailyQuestSurviveShrinks is int && data.dailyQuestSurviveShrinks >= 0 && data.dailyQuestSurviveShrinks <= 2)) &&
+      (!('dailyQuestEvolvedWyvern' in data) || (data.dailyQuestEvolvedWyvern is bool)) &&
+      (!('dailyQuestBestMatchKills' in data) || (data.dailyQuestBestMatchKills is int && data.dailyQuestBestMatchKills >= 0 && data.dailyQuestBestMatchKills <= 3)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll([
+        'uid', 'playerName', 'skinIndex', 'bestLength', 'kills',
+        'survivalSeconds', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'playerName', 'skinIndex', 'bestLength', 'kills',
+        'survivalSeconds', 'completedQuests', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.uid == request.auth.uid &&
+      data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 20 &&
+      data.skinIndex is int && data.skinIndex >= 0 && data.skinIndex <= 7 &&
+      data.bestLength is int && data.bestLength >= 10 && data.bestLength <= 1000000 &&
+      data.kills is int && data.kills >= 0 && data.kills <= 10000 &&
+      data.survivalSeconds is int && data.survivalSeconds >= 0 && data.survivalSeconds <= 86400 &&
+      (!('completedQuests' in data) || (data.completedQuests is int && data.completedQuests >= 0 && data.completedQuests <= 100000)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidArenaRoom(data, roomId) {
+      return data.keys().hasAll([
+        'roomId', 'roomType', 'hostUid', 'hostName', 'status',
+        'playerCount', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'roomId', 'roomType', 'hostUid', 'hostName', 'status',
+        'playerCount', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidRoomId(data.roomId) &&
+      data.roomId == roomId &&
+      (data.roomType == 'public' || data.roomType == 'private') &&
+      isValidId(data.hostUid) &&
+      data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 20 &&
+      (data.status == 'active' || data.status == 'closed') &&
+      data.playerCount is int && data.playerCount >= 0 && data.playerCount <= 50 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidRoomPlayer(data, roomId) {
+      return data.keys().hasAll([
+        'uid', 'roomId', 'name', 'skinIndex', 'length', 'kills',
+        'alive', 'x', 'y', 'angle', 'boosting', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'roomId', 'name', 'skinIndex', 'length', 'kills',
+        'alive', 'x', 'y', 'angle', 'boosting', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.uid == request.auth.uid &&
+      isValidRoomId(data.roomId) &&
+      data.roomId == roomId &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 20 &&
+      data.skinIndex is int && data.skinIndex >= 0 && data.skinIndex <= 7 &&
+      data.length is int && data.length >= 1 && data.length <= 1000000 &&
+      data.kills is int && data.kills >= 0 && data.kills <= 10000 &&
+      data.alive is bool &&
+      data.x is number && data.x >= -5000 && data.x <= 5000 &&
+      data.y is number && data.y >= -5000 && data.y <= 5000 &&
+      data.angle is number && data.angle >= -10 && data.angle <= 10 &&
+      data.boosting is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // --- Collection 1: /users/{userId} (Owner-Only Preferences & Career Stats) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        userId == request.auth.uid &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        userId == request.auth.uid &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action 1: Update profile preferences (name, skin)
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'selectedSkin', 'updatedAt']) ||
+          // Action 2: Record completed match stats (with optional quest totals)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'selectedSkin', 'bestLength', 'bestKills',
+              'totalKills', 'gamesPlayed', 'completedQuests', 'updatedAt'
+            ]) &&
+            incoming().gamesPlayed >= existing().gamesPlayed &&
+            incoming().totalKills >= existing().totalKills &&
+            incoming().bestLength >= existing().bestLength &&
+            incoming().bestKills >= existing().bestKills &&
+            (!('completedQuests' in existing()) || !('completedQuests' in incoming()) || incoming().completedQuests >= existing().completedQuests)
+          ) ||
+          // Action 3: Sync daily quests & completed quest count
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'completedQuests', 'dailyQuestDate', 'dailyQuestSurviveShrinks',
+              'dailyQuestEvolvedWyvern', 'dailyQuestBestMatchKills', 'updatedAt'
+            ]) &&
+            (!('completedQuests' in existing()) || !('completedQuests' in incoming()) || incoming().completedQuests >= existing().completedQuests)
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // --- Collection 2: /leaderboard/{entryId} (Hall of Fame) ---
+    match /leaderboard/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId);
+      allow list: if isSignedIn() && existing().bestLength >= 10;
+
+      allow create: if isVerified() &&
+        isValidId(entryId) &&
+        entryId == request.auth.uid &&
+        isValidLeaderboardEntry(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(entryId) &&
+        entryId == request.auth.uid &&
+        isValidLeaderboardEntry(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().bestLength >= existing().bestLength &&
+        (!('completedQuests' in existing()) || !('completedQuests' in incoming()) || incoming().completedQuests >= existing().completedQuests) &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'playerName', 'skinIndex', 'bestLength', 'kills', 'survivalSeconds', 'completedQuests', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'completedQuests', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerified() && isValidId(entryId) && entryId == request.auth.uid;
+    }
+
+    // --- Collection 3: /rooms/{roomId} (Public & Private Multiplayer Rooms) ---
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() && isValidRoomId(roomId);
+      allow list: if isSignedIn() && existing().roomType == 'public' && existing().status == 'active';
+
+      allow create: if isVerified() &&
+        isValidRoomId(roomId) &&
+        isValidArenaRoom(incoming(), roomId) &&
+        incoming().hostUid == request.auth.uid &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidRoomId(roomId) &&
+        isValidArenaRoom(incoming(), roomId) &&
+        existing().status == 'active' &&
+        incoming().roomId == existing().roomId &&
+        incoming().roomType == existing().roomType &&
+        incoming().hostUid == existing().hostUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action 1: Host closes the room (terminal transition)
+          (
+            existing().hostUid == request.auth.uid &&
+            incoming().status == 'closed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Action 2: Active participant refreshes room player count
+          (
+            incoming().status == 'active' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['playerCount', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+
+      // --- Collection 4: /rooms/{roomId}/players/{playerId} (Master Gate Presence) ---
+      match /players/{playerId} {
+        allow get: if isSignedIn() && isValidRoomId(roomId) && isValidId(playerId);
+        allow list: if isSignedIn() && existing().roomId == roomId;
+
+        allow create: if isVerified() &&
+          isValidRoomId(roomId) &&
+          isValidId(playerId) &&
+          playerId == request.auth.uid &&
+          isValidRoomPlayer(incoming(), roomId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'active';
+
+        allow update: if isVerified() &&
+          isValidRoomId(roomId) &&
+          isValidId(playerId) &&
+          playerId == request.auth.uid &&
+          isValidRoomPlayer(incoming(), roomId) &&
+          incoming().uid == existing().uid &&
+          incoming().roomId == existing().roomId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'skinIndex', 'length', 'kills', 'alive', 'x', 'y', 'angle', 'boosting', 'updatedAt'
+          ]) &&
+          exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'active';
+
+        allow delete: if isVerified() &&
+          isValidRoomId(roomId) &&
+          isValidId(playerId) &&
+          playerId == request.auth.uid;
+      }
+    }
+  }
+}
